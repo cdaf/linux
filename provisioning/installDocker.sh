@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 
-# Install with defaults
+# Install Docker with defaults (no Compose)
 # curl -s https://raw.githubusercontent.com/cdaf/linux/refs/heads/master/provisioning/installDocker.sh | bash -
 
-# Install explicit version
-# curl -s https://raw.githubusercontent.com/cdaf/linux/refs/heads/master/provisioning/installDocker.sh | bash -s -- '26.1.3'
+# Optional positional arguments: install, startDaemon, Compose version, skipPermit.
+# Named forms: -install, -startDaemon, -version (or -compose), -skipPermit;
+# each also accepts a --long form. Use --help for defaults and mixing rules.
+# curl -s https://raw.githubusercontent.com/cdaf/linux/refs/heads/master/provisioning/installDocker.sh | bash -s -- -version latest
+# curl -s https://raw.githubusercontent.com/cdaf/linux/refs/heads/master/provisioning/installDocker.sh | bash -s -- canon no 2.26.1 yes
 
 function executeRetry {
 	counter=1
@@ -43,41 +46,118 @@ function executeIgnore {
 
 scriptName='installDocker.sh'
 
+function showHelp {
+	printf '%s\n' \
+		"Usage: $scriptName [install] [startDaemon] [compose version] [skipPermit] [options]" \
+		"  -install, --install VALUE          canon (default), latest, or binary media path" \
+		"  -startDaemon, --startDaemon yes|no Start binary daemon (default: no)" \
+		"  -version, --version, -compose, --compose VALUE" \
+		"                                      Compose version, latest, or empty to skip (default: skip)" \
+		"  -skipPermit, --skipPermit yes|no   Skip granting Docker access (default: no for non-root; root skips by default)" \
+		"  -help, --help, -h                  Show this help" \
+		"Named options reserve their slots regardless of order; positional values fill remaining" \
+		"slots in the order above. Duplicate named options and excess arguments are errors." \
+		"An empty positional value selects the default for its slot."
+}
+
+values=('' '' '' '')
+supplied=('no' 'no' 'no' 'no')
+positionals=()
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+		-help|--help|-h)
+			showHelp
+			exit 0
+			;;
+		-install|--install|-startDaemon|--startDaemon|-version|--version|-compose|--compose|-skipPermit|--skipPermit)
+			option=$1
+			case "$option" in
+				-install|--install) slot=0 ;;
+				-startDaemon|--startDaemon) slot=1 ;;
+				-version|--version|-compose|--compose) slot=2 ;;
+				-skipPermit|--skipPermit) slot=3 ;;
+			esac
+			if [ "${supplied[$slot]}" == 'yes' ]; then
+				echo "[$scriptName] Duplicate option: $option" >&2
+				exit 1
+			fi
+			if [ "$#" -lt 2 ] || [[ "$2" == -* ]] || { [ "$slot" -ne 2 ] && [ -z "$2" ]; }; then
+				echo "[$scriptName] $option requires a value." >&2
+				exit 1
+			fi
+			values[$slot]=$2
+			supplied[$slot]='yes'
+			shift 2
+			;;
+		-*)
+			echo "[$scriptName] Unknown parameter: $1" >&2
+			exit 1
+			;;
+		*)
+			positionals+=("$1")
+			shift
+			;;
+	esac
+done
+
+slot=0
+for value in "${positionals[@]}"; do
+	while [ "$slot" -lt 4 ] && [ "${supplied[$slot]}" == 'yes' ]; do
+		slot=$((slot + 1))
+	done
+	if [ "$slot" -ge 4 ]; then
+		echo "[$scriptName] Unexpected argument: $value" >&2
+		exit 1
+	fi
+	values[$slot]=$value
+	supplied[$slot]='yes'
+	slot=$((slot + 1))
+done
+
+install=${values[0]:-canon}
+startDaemon=${values[1]:-no}
+version=${values[2]}
+skipPermit=${values[3]}
+if [ "$startDaemon" != 'yes' ] && [ "$startDaemon" != 'no' ]; then
+	echo "[$scriptName] startDaemon expects yes or no." >&2
+	exit 1
+fi
+if [ -n "$skipPermit" ] && [ "$skipPermit" != 'yes' ] && [ "$skipPermit" != 'no' ]; then
+	echo "[$scriptName] skipPermit expects yes or no." >&2
+	exit 1
+fi
+
+# Resolve and validate Compose before any installer side effects.
+versionPattern='^[0-9]+(\.[0-9]+)+([.-][0-9A-Za-z]+)*$'
+if [ "$version" == 'latest' ]; then
+	if ! release=$(curl -fsSL https://api.github.com/repos/docker/compose/releases/latest); then
+		echo "[$scriptName] Failed to look up the latest Compose release." >&2
+		exit 1
+	fi
+	tagPattern='"tag_name"[[:space:]]*:[[:space:]]*"(v[0-9]+(\.[0-9]+)+([.-][0-9A-Za-z]+)*)"'
+	if [[ ! "$release" =~ $tagPattern ]]; then
+		echo "[$scriptName] Latest Compose release has a missing or malformed tag." >&2
+		exit 1
+	fi
+	version=${BASH_REMATCH[1]#v}
+elif [ -n "$version" ] && [[ ! "$version" =~ $versionPattern ]]; then
+	echo "[$scriptName] Invalid Compose version: $version" >&2
+	exit 1
+fi
+
 echo "[$scriptName] --- start ---"
-if [ -z "$1" ]; then
-	install='canon'
-	echo "[$scriptName]   install      : $install (default canon, choices canon or latest)"
-else
-	install=$1
-	echo "[$scriptName]   install      : $install (choices canon, latest or a path to binary)"
-fi
-
-
-if [ -z "$2" ]; then
-	startDaemon='no'
-	echo "[$scriptName]   startDaemon  : $startDaemon (default, only applied to binary install)"
-else
-	startDaemon=$2
-	echo "[$scriptName]   startDaemon  : $startDaemon (only applied to binary install)"
-fi
-
-if [ -z "$3" ]; then
-	version=$(curl -s https://api.github.com/repos/docker/compose/releases/latest | grep tag_name)
-	version=${version##*v}
-	version=${version%\"*}
-	echo "[$scriptName]   compose      : ${version} (latest)"
-else
-	echo "[$scriptName]   compose      : ${version}"
-fi
+echo "[$scriptName]   install      : $install (canon, latest or a path to binary)"
+echo "[$scriptName]   startDaemon  : $startDaemon (only applied to binary install)"
+echo "[$scriptName]   compose      : ${version:-not requested}"
 
 if [ $(whoami) != 'root' ];then
 	elevate='sudo'
 	echo "[$scriptName]   whoami       : $(whoami)"
-	if [ -z "$4" ]; then
+	if [ -z "$skipPermit" ]; then
 		skipPermit='no'
 		echo "[$scriptName]   skipPermit   : ${skipPermit} (default)"
 	else
-		echo "[$scriptName]   whoami       : ${skipPermit}"
+		echo "[$scriptName]   skipPermit   : ${skipPermit}"
 	fi
 else
 	echo "[$scriptName]   whoami       : $(whoami) (elevation not required)"
@@ -209,8 +289,10 @@ if [ -z "$package" ]; then
 	fi
 fi
 
-executeRetry "${elevate} curl -f -sL 'https://github.com/docker/compose/releases/download/v${version}/docker-compose-$(uname -s)-$(uname -m)' -o /usr/local/bin/docker-compose"
-executeRetry "${elevate} chmod +x /usr/local/bin/docker-compose"
+if [ -n "$version" ]; then
+	executeRetry "${elevate} curl -f -sL 'https://github.com/docker/compose/releases/download/v${version}/docker-compose-$(uname -s)-$(uname -m)' -o /usr/local/bin/docker-compose"
+	executeRetry "${elevate} chmod +x /usr/local/bin/docker-compose"
+fi
 
 if [ "$check" == 'yes' ] ; then
 	echo; echo "[$scriptName] Pause for Docker to start, the list version details..."

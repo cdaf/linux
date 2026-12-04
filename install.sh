@@ -6,6 +6,9 @@
 # Download specific version and add install directory (/opt/cdaf) to path 
 # curl -s https://raw.githubusercontent.com/cdaf/linux/master/install.sh | bash -s -- '2.7.3' '/opt/cdaf'
 
+# Install latest version from GitHub, with custom install path
+# curl -s https://raw.githubusercontent.com/cdaf/linux/master/install.sh | bash -s -- -INSTALL_PATH '/opt/cdaf'
+
 # Optional environment variables, alternative to downloading and passing arguments.
 # export CDAF_INSTALL_VERSION = '2.7.3'
 # export CDAF_INSTALL_PATH=/opt/cdaf
@@ -23,8 +26,84 @@ function executeExpression {
 
 scriptName='install.sh'
 
+# Arguments, positional VERSION INSTALL_PATH are supported as well as named options
+version=''
+installPath=''
+HELP=''
+parameterNames=(version installPath)
+positionalArguments=()
+namedParameters=()
+while [ $# -gt 0 ]; do
+	option=$(echo "$1" | tr '[A-Z]' '[a-z]')
+	case "$option" in
+		-help|--help|-h)
+			HELP='yes'
+			;;
+		-version|--version|-install_path|--install_path)
+			if [ $# -lt 2 ] || [[ "$2" == -* ]]; then
+				echo "[$scriptName][ERROR] Missing value for $1. Use -help for usage." >&2
+				exit 2
+			fi
+			parameterName=$(echo "${option#-}" | tr '[a-z]' '[A-Z]')
+			parameterName="${parameterName#-}"
+			case "$parameterName" in
+				VERSION) parameterName='version' ;;
+				INSTALL_PATH) parameterName='installPath' ;;
+			esac
+			shift
+			printf -v "$parameterName" '%s' "$1"
+			namedParameters+=("$parameterName")
+			;;
+		--)
+			shift
+			positionalArguments+=("$@")
+			break
+			;;
+		-*)
+			echo "[$scriptName][ERROR] Unknown option $1. Use -help for usage." >&2
+			exit 2
+			;;
+		*)
+			positionalArguments+=("$1")
+			;;
+	esac
+	shift
+done
+
+if [ -n "$HELP" ]; then
+	echo
+	echo "[$scriptName] Usage: $scriptName [[-VERSION] <version>] [[-INSTALL_PATH] <path>] [-help|-h]"
+	echo
+	echo "  -VERSION       Optional, positional (first argument). Defaults to edge from GitHub."
+	echo "                 The CDAF_INSTALL_VERSION environment variable is used when omitted."
+	echo "  -INSTALL_PATH  Optional, positional (second argument). Defaults to ./automation."
+	echo "                 The CDAF_INSTALL_PATH environment variable is used when omitted."
+	echo "                 Supplying a path explicitly also adds it to PATH."
+	echo "  Named options accept one or two leading dashes and are case-insensitive."
+	echo "  Positional arguments fill parameters not supplied by name. Use -- to end options."
+	echo "  -help, -h      Display this message and exit."
+	echo
+	exit 0
+fi
+
+# Bind positional values to parameters not supplied by name, regardless of option order.
+positionIndex=0
+for parameterName in "${parameterNames[@]}"; do
+	named=''
+	for namedParameter in "${namedParameters[@]}"; do
+		if [ "$parameterName" == "$namedParameter" ]; then named='yes'; break; fi
+	done
+	if [ -z "$named" ] && [ "$positionIndex" -lt "${#positionalArguments[@]}" ]; then
+		printf -v "$parameterName" '%s' "${positionalArguments[$positionIndex]}"
+		positionIndex=$((positionIndex + 1))
+	fi
+done
+if [ "$positionIndex" -lt "${#positionalArguments[@]}" ]; then
+	echo "[$scriptName][ERROR] Too many positional arguments. Use -help for usage." >&2
+	exit 2
+fi
+
 echo "[$scriptName] --- start ---"
-version="$1"
 if [ -z "$version" ]; then
 	if [ -z "$CDAF_INSTALL_VERSION" ]; then
 		echo "[$scriptName]   version           : (not passed, use edge from GitHub)"
@@ -40,7 +119,6 @@ else
 	echo "[$scriptName]   version           : $version (use published version from cdaf.io)"
 fi
 
-installPath="$2"
 if [ -z "$installPath" ]; then
 	if [ -z "$CDAF_INSTALL_PATH" ]; then
 		installPath='./automation'

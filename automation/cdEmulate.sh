@@ -190,23 +190,19 @@ if [ -z "$SOLUTION" ]; then
 fi
 echo "[$scriptName]   SOLUTION       : $SOLUTION (from CDAF.solution)"
 
-# If not set as an environment variablem, delivery properties Lookup values
-if [ -z "${CDAF_DELIVERY}" ]; then
-	if [ -f "$SOLUTIONROOT/deliveryEnv.sh" ]; then
-		CDAF_DELIVERY=$($SOLUTIONROOT/deliveryEnv.sh)
-		echo "[$scriptName]   CDAF_DELIVERY  : $CDAF_DELIVERY (using override $SOLUTIONROOT/deliveryEnv.sh)"
-	else
-		if [ ! $CDAF_DELIVERY ]; then
-			if [ -f "/proc/sys/fs/binfmt_misc/WSLInterop" ]; then
-				CDAF_DELIVERY='WSL'
-				echo "[$scriptName]   CDAF_DELIVERY  : $CDAF_DELIVERY (default, found file /proc/sys/fs/binfmt_misc/WSLInterop)"
-			else
-				CDAF_DELIVERY='LINUX'
-				echo "[$scriptName]   CDAF_DELIVERY  : $CDAF_DELIVERY (default)"
-			fi
-		fi
-	fi
+propertiesList=$($AUTOMATIONROOT/remote/transform.sh "$SOLUTIONROOT/CDAF.solution")
+eval $propertiesList
+if [ -n "$CDAF_DELIVERY" ]; then
+	environment="$CDAF_DELIVERY"
+	echo "[$scriptName]   CDAF_DELIVERY  : $environment (from environment variable)"
+elif [ -n "$defaultEnvironment" ]; then
+	environment=$(eval "echo $defaultEnvironment")
+	echo "[$scriptName]   CDAF_DELIVERY  : $environment (loaded defaultEnvironment property)"
+else
+	environment='DOCKER'
+	echo "[$scriptName]   CDAF_DELIVERY  : $environment (not set, default applied)"
 fi
+CDAF_DELIVERY="$environment"
 
 # Check for customised CI process
 printf "[$scriptName]   ciProcess      : "
@@ -250,10 +246,20 @@ if [ "$caseinsensitive" != "cionly" ] && [ "$caseinsensitive" != "buildonly" ] &
 		sleep 1
 	fi
 
-	$cdProcess "$CDAF_DELIVERY" "$RELEASE" "$OPT_ARG"
+	# Match entry.sh: CDAF_DELIVERY is an unquoted delivery argument list, with balanced quoting.
+	deliveryArgs=()
+	eval "deliveryArgs=($CDAF_DELIVERY)"
+	if [ -n "$RELEASE" ]; then
+		deliveryArgs[1]="$RELEASE"
+	fi
+	if [ -n "$OPT_ARG" ]; then
+		deliveryArgs[2]="$OPT_ARG"
+	fi
+
+	$cdProcess "${deliveryArgs[@]}"
 	exitCode=$?
 	if [ $exitCode -ne 0 ]; then
-		ERRMSG "[CD_FAILURE] CD Failed with exit code $exitCode! $cdProcess \"$CDAF_DELIVERY\" \"$RELEASE\" \"$OPT_ARG\"" $exitCode
+		ERRMSG "[CD_FAILURE] CD Failed with exit code $exitCode! $cdProcess \"${deliveryArgs[*]}\"" $exitCode
 	fi
 fi
 

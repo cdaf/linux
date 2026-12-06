@@ -9,6 +9,9 @@
 # Install latest version from GitHub, with custom install path
 # curl -s https://raw.githubusercontent.com/cdaf/linux/master/install.sh | bash -s -- -INSTALL_PATH '/opt/cdaf'
 
+# If working in a cloned repository, you can set the install path directly without downloading the script.
+# curl -s -f https://raw.githubusercontent.com/cdaf/linux/refs/heads/master/provisioning/addPath.sh | bash -s -- $(pwd)/automation
+
 # Optional environment variables, alternative to downloading and passing arguments.
 # export CDAF_INSTALL_VERSION = '2.7.3'
 # export CDAF_INSTALL_PATH=/opt/cdaf

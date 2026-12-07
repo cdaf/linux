@@ -2,7 +2,11 @@
 scriptName='containerDeploy.sh'
 
 function executeExpression {
-	echo "$1"
+	displayText="$1"
+	for i in "${!maskedArgs[@]}"; do
+		displayText="${displayText//"${maskedArgs[$i]}"/"${maskedText[$i]}"}"
+	done
+	echo "$displayText"
 	eval $1
 	exitCode=$?
 	# Check execution normal, anything other than 0 is an exception
@@ -10,6 +14,12 @@ function executeExpression {
 		echo "[$scriptName] Exception! $EXECUTABLESCRIPT returned $exitCode"
 		exit $exitCode
 	fi
+}
+
+# Display value for masked variables, SHA-256 uppercase hexadecimal prefix and suffix
+function maskValue {
+	hash=$(echo -n "$1" | sha256sum | tr '[:lower:]' '[:upper:]')
+	echo "${hash:0:4}--${hash:60:4}"
 }
 
 echo; echo "[$scriptName] +-------------------------+"
@@ -180,6 +190,14 @@ prefix=$(echo "${SOLUTION//-/_}" | tr '[:lower:]' '[:upper:]') # Environment Var
 for envVar in $(env | grep "CDAF_${prefix}_CD_"); do
 	envVar=$(echo ${envVar//CDAF_${prefix}_CD_})
 	buildCommand+=" --env '${envVar}'"
+done
+
+# 3.1.0.c Map masked environment variables without prefix, values are not logged
+for envVar in $(env | grep '^CDAF_CDM_'); do
+	envVar=${envVar#CDAF_CDM_}
+	buildCommand+=" --env '${envVar}'"
+	maskedArgs+=("--env '${envVar}'")
+	maskedText+=("--env '${envVar%%=*}=$(maskValue "${envVar#*=}")'")
 done
 
 # 2.8.2 Use the complete contents of run options environment variables without manipulation

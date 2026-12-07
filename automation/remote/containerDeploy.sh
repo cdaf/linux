@@ -19,7 +19,7 @@ function executeExpression {
 # Display value for masked variables, SHA-256 uppercase hexadecimal prefix and suffix
 function maskValue {
 	hash=$(echo -n "$1" | sha256sum | tr '[:lower:]' '[:upper:]')
-	echo "${hash:0:4}--${hash:60:4}"
+	echo "[${hash:0:4}****${hash:60:4}]"
 }
 
 echo; echo "[$scriptName] +-------------------------+"
@@ -193,11 +193,14 @@ for envVar in $(env | grep "CDAF_${prefix}_CD_"); do
 done
 
 # 3.1.0.c Map masked environment variables without prefix, values are not logged
-for envVar in $(env | grep '^CDAF_CDM_'); do
-	envVar=${envVar#CDAF_CDM_}
-	buildCommand+=" --env '${envVar}'"
-	maskedArgs+=("--env '${envVar}'")
-	maskedText+=("--env '${envVar%%=*}=$(maskValue "${envVar#*=}")'")
+# 3.1.0.d Include solution specific masked environment variables
+for maskPrefix in CDAF_CDM_ "CDAF_${prefix}_CDM_"; do
+	for envVar in $(env | grep "^${maskPrefix}"); do
+		envVar=${envVar#${maskPrefix}}
+		buildCommand+=" --env '${envVar}'"
+		maskedArgs+=("--env '${envVar}'")
+		maskedText+=("--env '${envVar%%=*}=$(maskValue "${envVar#*=}")'")
+	done
 done
 
 # 2.8.2 Use the complete contents of run options environment variables without manipulation

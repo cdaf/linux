@@ -5,6 +5,12 @@ echo "ENVIRONMENT = $ENVIRONMENT"
 echo "RELEASE     = $RELEASE"
 echo "OPT_ARG     = $OPT_ARG"
 
+echo "Verify masked and plaintext values have arrived (as loaded from .env)"
+if [ "$MASKEDTEXT" == "maskedvalue" ]; then echo "MASKEDTEXT      matches (value not logged)"; else ERRMSG "[ERR] MASKEDTEXT not matching expected value" 9670; fi
+if [ "$PLAINTEXT" == "plaintextvalue" ]; then echo "PLAINTEXT       = $PLAINTEXT"; else ERRMSG "[ERR] PLAINTEXT ($PLAINTEXT) not matching 'plaintextvalue'" 9671; fi
+if [ "$SOLUTIONTEXT" == "solutionplaintextvalue" ]; then echo "SOLUTIONTEXT    = $SOLUTIONTEXT"; else ERRMSG "[ERR] SOLUTIONTEXT ($SOLUTIONTEXT) not matching 'solutionplaintextvalue'" 9672; fi
+if [ "$SOLUTIONMASKED" == "solutionmaskedvalue" ]; then echo "SOLUTIONMASKED  matches (value not logged)"; else ERRMSG "[ERR] SOLUTIONMASKED not matching expected value" 9673; fi
+
 echo "cURL = $(IFS=' ' read -ra ADDR <<< $(curl --version 2>&1); echo ${ADDR[1]})"
 
 echo "Download an image"

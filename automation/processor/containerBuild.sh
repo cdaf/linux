@@ -18,7 +18,7 @@ function executeExpression {
 # Display value for masked variables, SHA-256 uppercase hexadecimal prefix and suffix
 function maskValue {
 	hash=$(echo -n "$1" | sha256sum | tr '[:lower:]' '[:upper:]')
-	echo "${hash:0:4}--${hash:60:4}"
+	echo "[${hash:0:4}****${hash:60:4}]"
 }
 
 scriptName=${0##*/}
@@ -165,7 +165,7 @@ if [ ! -z "$imageName" ]; then
 		buildCommand+=" --env '${envVar}'"
 	done
 
-	prefix=$(echo "$SOLUTION" | tr '[:lower:]' '[:upper:]') # Environment Variables are uppercase by convention
+	prefix=$(echo "${SOLUTION//-/_}" | tr '[:lower:]' '[:upper:]') # Environment Variables are uppercase by convention
 	echo "prefix = CDAF_${prefix}_CB_"
 	env | grep "CDAF_${prefix}_CB_"
 	if [ ! -z "$CDAF_DOCKER_RUN_ARGS" ]; then
@@ -177,11 +177,14 @@ if [ ! -z "$imageName" ]; then
 	done
 
 	# 3.1.0.c Map masked environment variables without prefix, values are not logged
-	for envVar in $(env | grep '^CDAF_CBM_'); do
-		envVar=${envVar#CDAF_CBM_}
-		buildCommand+=" --env '${envVar}'"
-		maskedArgs+=("--env '${envVar}'")
-		maskedText+=("--env '${envVar%%=*}=$(maskValue "${envVar#*=}")'")
+	# 3.1.0.d Include solution specific masked environment variables
+	for maskPrefix in CDAF_CBM_ "CDAF_${prefix}_CBM_"; do
+		for envVar in $(env | grep "^${maskPrefix}"); do
+			envVar=${envVar#${maskPrefix}}
+			buildCommand+=" --env '${envVar}'"
+			maskedArgs+=("--env '${envVar}'")
+			maskedText+=("--env '${envVar%%=*}=$(maskValue "${envVar#*=}")'")
+		done
 	done
 
 	# :Z flag sets Podman to label the volume content as "private unshared" with SELinux. This label allows the container to write to the volume. https://www.tutorialworks.com/podman-rootless-volumes/

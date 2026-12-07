@@ -1,5 +1,5 @@
 productName=Container Deployment
-solutionName=container-deploy
+solutionName=CONTAINERDEPLOY
 artifactPrefix=0.0
 
 # Provisioned with common tools, see https://hub.docker.com/repository/docker/cdaf/linux/general

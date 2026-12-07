@@ -95,7 +95,11 @@ else
     fi
 	if docker info 2>&1 | grep -qi "io.containerd.snapshotter"; then
 	    engine="docker-containerd"
-	    user_local_cache='yes' # If buildx and containerd, use local cache to avoid CI rebuilds
+	    if [[ "$builder" == buildx* ]]; then
+	        user_local_cache='yes' # If buildx and containerd, use local cache to avoid CI rebuilds
+	    else
+	        echo "[$scriptName] containerd image store without buildx, local cache not used (install buildx to enable it)"
+	    fi
 	# FALLBACK: It's legacy Docker Engine
 	else
 	    engine="docker-legacy"

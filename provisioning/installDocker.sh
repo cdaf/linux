@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 
-# Install Docker with defaults (no Compose)
+# Install Docker with defaults (buildx, no Compose)
 # curl -s https://raw.githubusercontent.com/cdaf/linux/refs/heads/master/provisioning/installDocker.sh | bash -
 
-# Optional positional arguments: install, startDaemon, Compose version, skipPermit.
-# Named forms: -install, -startDaemon, -version (or -compose), -skipPermit;
+# Optional positional arguments: install, startDaemon, Compose version, skipPermit, buildx.
+# Named forms: -install, -startDaemon, -version (or -compose), -skipPermit, -buildx;
 # each also accepts a --long form. Use --help for defaults and mixing rules.
 # curl -s https://raw.githubusercontent.com/cdaf/linux/refs/heads/master/provisioning/installDocker.sh | bash -s -- -version latest
 # curl -s https://raw.githubusercontent.com/cdaf/linux/refs/heads/master/provisioning/installDocker.sh | bash -s -- canon no 2.26.1 yes
@@ -48,20 +48,21 @@ scriptName='installDocker.sh'
 
 function showHelp {
 	printf '%s\n' \
-		"Usage: $scriptName [install] [startDaemon] [compose version] [skipPermit] [options]" \
+		"Usage: $scriptName [install] [startDaemon] [compose version] [skipPermit] [buildx] [options]" \
 		"  -install, --install VALUE          canon (default), latest, or binary media path" \
 		"  -startDaemon, --startDaemon yes|no Start binary daemon (default: no)" \
 		"  -version, --version, -compose, --compose VALUE" \
 		"                                      Compose version, latest, or empty to skip (default: skip)" \
 		"  -skipPermit, --skipPermit yes|no   Skip granting Docker access (default: no for non-root; root skips by default)" \
+		"  -buildx, --buildx yes|no           Install the buildx plugin with a repository install (default: yes)" \
 		"  -help, --help, -h                  Show this help" \
 		"Named options reserve their slots regardless of order; positional values fill remaining" \
 		"slots in the order above. Duplicate named options and excess arguments are errors." \
 		"An empty positional value selects the default for its slot."
 }
 
-values=('' '' '' '')
-supplied=('no' 'no' 'no' 'no')
+values=('' '' '' '' '')
+supplied=('no' 'no' 'no' 'no' 'no')
 positionals=()
 while [ "$#" -gt 0 ]; do
 	case "$1" in
@@ -69,13 +70,14 @@ while [ "$#" -gt 0 ]; do
 			showHelp
 			exit 0
 			;;
-		-install|--install|-startDaemon|--startDaemon|-version|--version|-compose|--compose|-skipPermit|--skipPermit)
+		-install|--install|-startDaemon|--startDaemon|-version|--version|-compose|--compose|-skipPermit|--skipPermit|-buildx|--buildx)
 			option=$1
 			case "$option" in
 				-install|--install) slot=0 ;;
 				-startDaemon|--startDaemon) slot=1 ;;
 				-version|--version|-compose|--compose) slot=2 ;;
 				-skipPermit|--skipPermit) slot=3 ;;
+				-buildx|--buildx) slot=4 ;;
 			esac
 			if [ "${supplied[$slot]}" == 'yes' ]; then
 				echo "[$scriptName] Duplicate option: $option" >&2
@@ -102,10 +104,10 @@ done
 
 slot=0
 for value in "${positionals[@]}"; do
-	while [ "$slot" -lt 4 ] && [ "${supplied[$slot]}" == 'yes' ]; do
+	while [ "$slot" -lt 5 ] && [ "${supplied[$slot]}" == 'yes' ]; do
 		slot=$((slot + 1))
 	done
-	if [ "$slot" -ge 4 ]; then
+	if [ "$slot" -ge 5 ]; then
 		echo "[$scriptName] Unexpected argument: $value" >&2
 		exit 1
 	fi
@@ -118,12 +120,17 @@ install=${values[0]:-canon}
 startDaemon=${values[1]:-no}
 version=${values[2]}
 skipPermit=${values[3]}
+buildx=${values[4]:-yes}
 if [ "$startDaemon" != 'yes' ] && [ "$startDaemon" != 'no' ]; then
 	echo "[$scriptName] startDaemon expects yes or no." >&2
 	exit 1
 fi
 if [ -n "$skipPermit" ] && [ "$skipPermit" != 'yes' ] && [ "$skipPermit" != 'no' ]; then
 	echo "[$scriptName] skipPermit expects yes or no." >&2
+	exit 1
+fi
+if [ "$buildx" != 'yes' ] && [ "$buildx" != 'no' ]; then
+	echo "[$scriptName] buildx expects yes or no." >&2
 	exit 1
 fi
 
@@ -149,6 +156,7 @@ echo "[$scriptName] --- start ---"
 echo "[$scriptName]   install      : $install (canon, latest or a path to binary)"
 echo "[$scriptName]   startDaemon  : $startDaemon (only applied to binary install)"
 echo "[$scriptName]   compose      : ${version:-not requested}"
+echo "[$scriptName]   buildx       : $buildx (only applied to repository install)"
 
 if [ $(whoami) != 'root' ];then
 	elevate='sudo'
@@ -239,6 +247,9 @@ if [ -z "$package" ]; then
 				yum check-update
 			fi
 			executeRetry "${elevate} yum install -y docker"
+			if [ "$buildx" == 'yes' ]; then
+				echo "[$scriptName] buildx is not packaged with the distribution docker, use install latest for docker-buildx-plugin"
+			fi
 			executeRetry "${elevate} systemctl enable docker.service"
 			executeRetry "${elevate} systemctl start docker.service"
 			executeRetry "${elevate} systemctl status docker.service --no-pager"
@@ -247,6 +258,9 @@ if [ -z "$package" ]; then
 			executeRetry "${elevate} yum install -y yum-utils device-mapper-persistent-data lvm2"
 			executeRetry "${elevate} yum-config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo"
 			executeRetry "${elevate} yum install -y --nobest docker-ce"
+			if [ "$buildx" == 'yes' ]; then
+				executeRetry "${elevate} yum install -y docker-buildx-plugin"
+			fi
 			executeRetry "${elevate} service docker start"
 			executeRetry "systemctl --no-pager status docker"
 		fi
@@ -270,6 +284,10 @@ if [ -z "$package" ]; then
 			echo "[$scriptName] Install Ubuntu Canonical docker.io ($install)"
 			executeRetry "${elevate} apt-get update"
 			executeRetry "${elevate} apt-get install -y docker.io"
+			if [ "$buildx" == 'yes' ]; then
+				# Separate package from docker.io; not in every release, so warn rather than fail
+				executeIgnore "${elevate} apt-get install -y docker-buildx"
+			fi
 
 		else # latest
 
@@ -284,6 +302,9 @@ if [ -z "$package" ]; then
 			executeRetry "${elevate} add-apt-repository 'deb [arch=amd64] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable'"
 			executeRetry "${elevate} apt-get update"
 			executeRetry "${elevate} apt-get install -y docker-ce"
+			if [ "$buildx" == 'yes' ]; then
+				executeRetry "${elevate} apt-get install -y docker-buildx-plugin"
+			fi
 			executeRetry "docker --version"
 		fi
 	fi
@@ -292,6 +313,10 @@ fi
 if [ -n "$version" ]; then
 	executeRetry "${elevate} curl -f -sL 'https://github.com/docker/compose/releases/download/v${version}/docker-compose-$(uname -s)-$(uname -m)' -o /usr/local/bin/docker-compose"
 	executeRetry "${elevate} chmod +x /usr/local/bin/docker-compose"
+	if [ "${version%%.*}" -ge 2 ]; then # Compose v2 and later also run as a Docker CLI plugin (docker compose)
+		executeRetry "${elevate} mkdir -p /usr/local/lib/docker/cli-plugins"
+		executeRetry "${elevate} ln -sf /usr/local/bin/docker-compose /usr/local/lib/docker/cli-plugins/docker-compose"
+	fi
 fi
 
 if [ "$check" == 'yes' ] ; then
@@ -318,6 +343,14 @@ if [ "$check" == 'yes' ] ; then
 		else
 			echo "[$scriptName] docker-compose : ${test##*v}"
 		fi
+	fi
+
+	test=$(docker buildx version 2>&1)
+	if [ $? -eq 0 ]; then
+		read -ra ADDR <<< $test
+		echo "[$scriptName] buildx         : ${ADDR[1]}"
+	else
+		echo "[$scriptName] buildx         : (not installed)"
 	fi
 else
 	echo "[$scriptName] Do not check docker version as binary install with \$startDaemon set to $startDaemon"

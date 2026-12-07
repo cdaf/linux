@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 
 function executeExpression {
-	echo "[$scriptName] $1"
+	displayText="$1"
+	for i in "${!maskedArgs[@]}"; do
+		displayText="${displayText//"${maskedArgs[$i]}"/"${maskedText[$i]}"}"
+	done
+	echo "[$scriptName] $displayText"
 	eval $1
 	exitCode=$?
 	# Check execution normal, anything other than 0 is an exception
@@ -9,7 +13,13 @@ function executeExpression {
 		echo "[$scriptName] Exception! $EXECUTABLESCRIPT returned $exitCode"
 		exit $exitCode
 	fi
-}  
+}
+
+# Display value for masked variables, SHA-256 uppercase hexadecimal prefix and suffix
+function maskValue {
+	hash=$(echo -n "$1" | sha256sum | tr '[:lower:]' '[:upper:]')
+	echo "${hash:0:4}--${hash:60:4}"
+}
 
 scriptName=${0##*/}
 
@@ -164,6 +174,14 @@ if [ ! -z "$imageName" ]; then
 	for envVar in $(env | grep "CDAF_${prefix}_CB_"); do
 		envVar=$(echo ${envVar//CDAF_${prefix}_CB_})
 		buildCommand+=" --env '${envVar}'"
+	done
+
+	# 3.1.0.c Map masked environment variables without prefix, values are not logged
+	for envVar in $(env | grep '^CDAF_CBM_'); do
+		envVar=${envVar#CDAF_CBM_}
+		buildCommand+=" --env '${envVar}'"
+		maskedArgs+=("--env '${envVar}'")
+		maskedText+=("--env '${envVar%%=*}=$(maskValue "${envVar#*=}")'")
 	done
 
 	# :Z flag sets Podman to label the volume content as "private unshared" with SELinux. This label allows the container to write to the volume. https://www.tutorialworks.com/podman-rootless-volumes/
